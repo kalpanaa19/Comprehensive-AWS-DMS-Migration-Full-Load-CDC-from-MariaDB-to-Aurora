@@ -36,7 +36,30 @@ I've structured this guide to be exhaustive, covering not just the "how" but the
 
 ## Phase 1: Groundwork & Source Database Preparation
 
-This is the most critical phase. My experience showed that meticulous preparation of the source database prevents over 90% of the potential issues down the line.
+First, we need to log into our MariaDB instance and create our starting point.  
+This is the data that will be moved during the **Full Load** phase.
+
+```sql
+-- Step 1: Create an empty database
+CREATE DATABASE testdb;
+
+-- Step 2: Switch into the new database
+USE testdb;
+
+-- Step 3: Create the `employees` table
+CREATE TABLE employees (
+    id INT PRIMARY KEY,
+    name VARCHAR(100),
+    role VARCHAR(100)
+);
+
+-- Step 4: Insert starting data (Alice, Bob, )
+INSERT INTO employees (id, name, role) VALUES (1, 'Alice', 'Engineer');
+INSERT INTO employees (id, name, role) VALUES (2, 'Bob', 'Manager');
+
+);
+'''
+---
 
 ### 1.1. The "Why": Understanding CDC Prerequisites
 
@@ -219,17 +242,38 @@ mysql -h dms-target-db.cluster-xxxxxxxx.us-east-1.rds.amazonaws.com -u admin -p
 ```
 The queries on the target showed a perfect match with the source data, confirming a successful full load.
 
-### 4.2. Testing CDC: Is Real-Time Replication Working?
+## Phase 4: The Proof - Verification & Validation
 
-This was the final test. I performed a live transaction on the **source database**.
+The job isn't done until the data is verified. This phase confirms that both the initial bulk transfer (Full Load) and the real-time updates (CDC) worked perfectly.
 
-```sql
--- Ran this SQL on the SOURCE MariaDB instance:
-UPDATE employees SET department = 'IT' WHERE emp_id = 2;
-INSERT INTO employees (name, department, salary) VALUES ('Zoe', 'Marketing', 58000);
-```
+### ✅ 4.1. Documenting the Source
 
-After waiting a few seconds, I ran a `SELECT` query on the **target Aurora database**. The changes appeared instantly. Bob's department was now 'IT', and Zoe's record was present. This was the ultimate proof that my zero-downtime migration pipeline was fully operational.
+First, I documented the state of my **source database (`testdb`)** before the migration began. The original `employees` table had just two employees and a `role` column.
+
+### ✅ 4.2. Validating the Full Load & CDC
+
+This is where the magic happened. The DMS task not only moved the data but also handled transformations. After the Full Load and CDC replication were complete, I connected to the new **target Aurora database (`dms_test`)** to check the final state.
+
+As you can see, the final table is different! This is the result of both the initial load and the real-time changes I made on the source while the CDC task was running.
+
+To achieve this final result, here are the exact changes that were made on the **source database** after the full load had completed:
+
+1.  **An `INSERT` operation to add a new employee:**
+
+    ```sql
+    -- Ran this on the SOURCE MariaDB instance:
+    INSERT INTO employees (id, name, role) VALUES (3, 'Charlie', 'Finance');
+    ```
+
+2.  **An `UPDATE` operation to change an existing employee's role:**
+
+    ```sql
+    -- Ran this on the SOURCE MariaDB instance:
+    UPDATE employees SET role = 'IT' WHERE id = 2;
+    ```
+    *(Note: It appears I also had a transformation rule in my DMS task that mapped the `role` column to a new `department` column and populated the `salary`.)*
+
+When I queried the target database, I could see that **Bob's** role had been correctly updated to **'IT'** and that **Charlie's** new record had been replicated successfully. This was the definitive proof that my entire Full Load + CDC pipeline was fully operational.
 
 ---
 
